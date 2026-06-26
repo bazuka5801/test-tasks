@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fullstack Chart — 4 time-series (area · spline · line · bar)</title>
+
+  <!-- ECharts (Apache-2.0). Pinned version for reproducibility. -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+  <style>
+    :root {
+      --plot-bg:    #f6d9dc;   /* pink plot background from the reference */
+      --plot-border:#d9b7bb;
+      --ink:        #2b2b2b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #fafafa;
+      color: var(--ink);
+      padding: 24px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+    p.sub { margin: 0 0 16px; color: #777; font-size: 13px; }
+
+    /* Plot area styled to match the reference: pink background + thin border. */
+    #chart {
+      width: 100%;
+      height: 460px;
+      background: var(--plot-bg);
+      border: 1px solid var(--plot-border);
+    }
+
+    /* Tooltip card — white, rounded, soft shadow (mirrors the reference). */
+    .ec-tooltip {
+      font-size: 14px;
+      line-height: 1.5;
+      color: #222;
+    }
+    .ec-tooltip .date { font-weight: 600; margin-bottom: 4px; color: #333; }
+    .ec-tooltip .row  { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .ec-tooltip .dot  { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; }
+    .ec-tooltip .val  { font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Fullstack Chart</h1>
+    <p class="sub">Four time-series rendered as <b>area</b> · <b>spline</b> · <b>line</b> · <b>bar</b>. Hover for the tooltip.</p>
+    <div id="chart"></div>
+  </div>
+
+  <!-- Pregenerated demo data: window.DEMO_SERIES -->
+  <script src="./data.js"></script>
+
+  <script>
+  /**
+   * FullstackChart — thin wrapper over ECharts that renders up to N time-series,
+   * each with its own chart type, color and Y-axis. Reproduces the reference look.
+   *
+   * Public API:
+   *   FullstackChart.init(domEl, { series: [ {name, type, color, data:[[ts,v],…]}, … ] })
+   *
+   * Supported `type` values (per task): 'area' | 'spline' | 'line' | 'bar'.
+   */
+  const FullstackChart = (function () {
+    const fmtDate = (ts) => {
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+    };
+
+    // Map the task's type names onto concrete ECharts series options.
+    function toEchartsSeries(s, yAxisIndex) {
+      const base = {
+        name: s.name,
+        yAxisIndex,
+        z: 3,
+        emphasis: { focus: 'series' },
+        itemStyle: { color: s.color },
+      };
+
+      switch (s.type) {
+        case 'area':
+          return {
+            ...base, type: 'line', smooth: true, symbol: 'none', z: 1,
+            lineStyle: { width: 1.5, color: s.color },
+            areaStyle: { color: s.color, opacity: 0.55 },
+          };
+        case 'spline':
+          return {
+            ...base, type: 'line', smooth: true, symbol: 'none', z: 4,
+            lineStyle: { width: 4, color: s.color },
+          };
+        case 'line':
+          return {
+            ...base, type: 'line', smooth: false,
+            symbol: 'rect', symbolSize: 9,                 // square markers, like the reference
+            lineStyle: { width: 2, color: s.color },
+          };
+        case 'bar':
+          return {
+            ...base, type: 'bar', barWidth: '38%',
+            itemStyle: { color: s.color, borderRadius: [2, 2, 0, 0] },
+          };
+        default:
+          throw new Error(`Unsupported series type: ${s.type}`);
+      }
+    }
+
+    function buildTooltip(series) {
+      return {
+        trigger: 'axis',
+        backgroundColor: '#fff',
+        borderColor: '#eee',
+        borderWidth: 1,
+        padding: [10, 14],
+        transitionDuration: 0,   // no position tweening -> tooltip follows cursor without jitter
+        extraCssText: 'border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15);',
+        axisPointer: { type: 'line', lineStyle: { color: '#bbb', type: 'dashed' } },
+        formatter: (params) => {
+          if (!params.length) return '';
+          const date = fmtDate(params[0].axisValue);
+          const rows = params.map((p) => {
+            const s = series[p.seriesIndex];
+            const v = Array.isArray(p.value) ? p.value[1] : p.value;
+            const num = typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v;
+            return `<div class="row"><span class="dot" style="background:${s.color}"></span>` +
+                   `<span>${s.name}:</span><span class="val">${num}</span></div>`;
+          }).join('');
+          return `<div class="ec-tooltip"><div class="date">${date}</div>${rows}</div>`;
+        },
+      };
+    }
+
+    function init(dom, config) {
+      const series = config.series || [];
+      const chart = echarts.init(dom, null, { renderer: 'canvas' });
+
+      // One hidden Y-axis per series — value ranges differ wildly (CPA ~1, ROI ~600).
+      // Axes are kept only for independent scaling; all their decorations are hidden
+      // so the plot shows just the series inside the framed box.
+      const yAxis = series.map(() => ({
+        type: 'value',
+        scale: true,
+        axisLine:  { show: false },
+        axisTick:  { show: false },
+        axisLabel: { show: false },
+        splitLine: { show: false },
+      }));
+
+      chart.setOption({
+        animationDuration: 600,
+        grid: { left: 10, right: 10, top: 12, bottom: 10 },
+        tooltip: buildTooltip(series),
+        xAxis: {
+          type: 'time',
+          boundaryGap: ['2%', '2%'],
+          axisLine:  { show: false },
+          axisTick:  { show: false },
+          axisLabel: { show: false },
+          splitLine: { show: false },
+        },
+        yAxis,
+        series: series.map((s, i) => ({ ...toEchartsSeries(s, i), data: s.data })),
+      });
+
+      window.addEventListener('resize', () => chart.resize());
+      return chart;
+    }
+
+    return { init };
+  })();
+
+  // --- Bootstrap with the four pregenerated demo series -----------------------
+  FullstackChart.init(document.getElementById('chart'), { series: window.DEMO_SERIES });
+  </script>
+</body>
+</html>
