@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Divider, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { Badge, Button, Card, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -10,6 +10,7 @@ import { AuctionTypeBadge } from '@/entities/auction/ui/auction-type-badge.compo
 import { TradingStatusBadge } from '@/entities/auction/ui/trading-status-badge.component';
 import { auctionBetsQuery } from '@/entities/bet/api/bet.queries';
 import type { AuctionListItem } from '@/shared/api/contracts';
+import classes from './auction-card.module.css';
 
 interface AuctionCardProps {
   item: AuctionListItem;
@@ -72,16 +73,16 @@ export function AuctionCard({ item }: AuctionCardProps) {
           </Text>
         </Stack>
 
-        <Stack gap={6} align="flex-end" style={{ flex: '0 0 auto' }}>
-          <Text fw={700} fz="xl">
+        <div className={classes.actions}>
+          <Text fw={700} fz="xl" className={classes.priceText}>
             {vm.priceText}
           </Text>
-          <Text size="xs" c="dimmed">
+          <Text size="xs" c="dimmed" className={classes.metaText}>
             {vm.vatText}
             {vm.perKmText ? ` · ${vm.perKmText}` : ''} · {vm.stepText}
           </Text>
           {vm.hasMyBet && (
-            <Badge variant="dot" color="green">
+            <Badge variant="dot" color="green" className={classes.myBetBadge}>
               Моя ставка есть
             </Badge>
           )}
@@ -122,9 +123,8 @@ export function AuctionCard({ item }: AuctionCardProps) {
               {action.label}
             </Button>
           )}
-        </Stack>
+        </div>
       </Group>
-      <Divider mt="sm" display="none" />
     </Card>
   );
 }
